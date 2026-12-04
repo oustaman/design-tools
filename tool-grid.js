@@ -3,11 +3,19 @@
    everything fits, and the tool says so when it gets too small to read on a call.
    GridTool({key, tag, name, what, kicker, colWord, laneWord, titleHint, blank(), example(), help, tidy(s), notes(r, c, S, typed)}).
    A column can have w (its share of the width), tone (over the lane's), and choice (words to pick from);
-   a lane can have scale (words from best to worst, drawn as a line across the columns). */
+   a lane can have scale (words from best to worst, drawn as a line across the columns).
+   flex: true lets the user pick each column's colour, width and kind, and each lane's colour, in the editor. */
 window.GridTool = function (cfg) {
   const { FONT, INK, MUTE, LINE, TONES, esc, $, wrap, tspans, hit } = window.Slide;
   const W = 1920, H = 1080, M = 56, LAB = 200, READABLE = 18, BIG = 26, SMALL = 14;
   let uid = 1; const nid = p => p + (uid++) + '-' + Date.now().toString(36);
+  /* what a flexible column can hold, and how wide it can be */
+  const KINDS = { words: null, yesno: ['Yes', 'No', 'Partly'], level: ['High', 'Medium', 'Low'], score: ['1', '2', '3', '4', '5'] };
+  const KIND_NAMES = { words: 'Words', yesno: 'Yes or no', level: 'High to low', score: 'Score 1 to 5' };
+  const WIDTHS = { 0.7: 'Narrow', 1: 'Normal', 1.4: 'Wide' };
+  const TONE_NAMES = { white: 'White', blue: 'Blue', green: 'Green', amber: 'Amber', red: 'Red', grey: 'Grey' };
+  const kindOf = c => Object.keys(KINDS).find(k => KINDS[k] && c.choice && KINDS[k].join() === c.choice.join()) || 'words';
+  const pickers = (f, id, map, cur) => `<select data-f="${f}" data-id="${id}" aria-label="${esc(f === 'ctone' || f === 'rtone' ? 'Colour' : f === 'cw' ? 'Width' : 'Kind')}">${Object.keys(map).map(k => `<option value="${k}"${String(k) === String(cur) ? ' selected' : ''}>${esc(map[k])}</option>`).join('')}</select>`;
 
   function tidy(s) {
     if (!s || !Array.isArray(s.cols) || !Array.isArray(s.rows)) return null;
@@ -16,6 +24,7 @@ window.GridTool = function (cfg) {
     [['rows', 'r'], ['cols', 'c']].forEach(([k, p]) => s[k].forEach(x => { if (typeof x.id === 'string' && /^[\w-]+$/.test(x.id)) return;
       const old = x.id; x.id = nid(p);
       Object.keys(s.cells).forEach(at => { const [r, c] = at.split('|'); if ((p === 'r' ? r : c) === String(old)) { s.cells[(p === 'r' ? x.id : r) + '|' + (p === 'c' ? x.id : c)] = s.cells[at]; delete s.cells[at]; } }); }));
+    if (cfg.flex) { s.cols.forEach(c => { if (c.tone && !TONES[c.tone]) delete c.tone; if (c.choice && !Array.isArray(c.choice)) delete c.choice; if (!WIDTHS[c.w]) delete c.w; }); s.rows.forEach(r => { if (!TONES[r.tone]) r.tone = 'white'; }); }
     if (cfg.tidy) cfg.tidy(s);
     return s;
   }
@@ -144,10 +153,10 @@ window.GridTool = function (cfg) {
   /* ---------- the editor ---------- */
   function renderGrid() {
     const n = S.cols.length, m = S.rows.length;
-    const head = S.cols.map((c, i) => `<th scope="col"><input type="text" data-f="col" data-id="${c.id}" value="${esc(c.name)}" aria-label="${esc(cfg.colWord)} ${i + 1} name"><div class="gt-ctl">
+    const head = S.cols.map((c, i) => `<th scope="col"><input type="text" data-f="col" data-id="${c.id}" value="${esc(c.name)}" aria-label="${esc(cfg.colWord)} ${i + 1} name">${cfg.flex ? `<div class="gt-ctl gt-pick">${pickers('ctone', c.id, TONE_NAMES, c.tone || 'white')}${pickers('cw', c.id, WIDTHS, c.w || 1)}${pickers('ckind', c.id, KIND_NAMES, kindOf(c))}</div>` : ''}<div class="gt-ctl">
       <button type="button" data-act="coll" data-id="${c.id}" aria-label="Move ${esc(c.name)} earlier" ${i ? '' : 'disabled'}>←</button><button type="button" data-act="colr" data-id="${c.id}" aria-label="Move ${esc(c.name)} later" ${i < n - 1 ? '' : 'disabled'}>→</button><button type="button" data-act="coldel" data-id="${c.id}" aria-label="Remove ${esc(c.name)}" ${n > 1 ? '' : 'disabled'}>×</button></div></th>`).join('');
     const body = S.rows.map((r, j) => `<tr class="${r.hidden ? 'off' : ''}"><th scope="row"><input type="text" data-f="row" data-id="${r.id}" value="${esc(r.name)}" aria-label="${esc(cfg.laneWord)} ${j + 1} name"><div class="gt-ctl">
-        <label><input type="checkbox" data-f="show" data-id="${r.id}" ${r.hidden ? '' : 'checked'}> On slide</label>
+        <label><input type="checkbox" data-f="show" data-id="${r.id}" ${r.hidden ? '' : 'checked'}> On slide</label>${cfg.flex ? pickers('rtone', r.id, TONE_NAMES, r.tone || 'white') : ''}
         <button type="button" data-act="rowu" data-id="${r.id}" aria-label="Move ${esc(r.name)} up" ${j ? '' : 'disabled'}>↑</button><button type="button" data-act="rowd" data-id="${r.id}" aria-label="Move ${esc(r.name)} down" ${j < m - 1 ? '' : 'disabled'}>↓</button><button type="button" data-act="rowdel" data-id="${r.id}" aria-label="Remove ${esc(r.name)}" ${m > 1 ? '' : 'disabled'}>×</button></div></th>
       ${S.cols.map(c => { const v = S.cells[cellKey(r.id, c.id)] || '', words = r.scale || c.choice, tag = `data-f="cell" data-r="${r.id}" data-c="${c.id}" aria-label="${esc(r.name)}, ${esc(c.name)}"`;
         return `<td>${words ? `<select ${tag}><option value="">Not set</option>${words.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>` : `<textarea ${tag} rows="2" style="background:${(TONES[c.tone || r.tone] || TONES.white)[0]}">${esc(v)}</textarea>`}</td>`; }).join('')}<td class="gt-addcol"></td></tr>`).join('');
@@ -169,7 +178,7 @@ window.GridTool = function (cfg) {
   let armed = true;
   document.addEventListener('focusin', e => { if (e.target.matches('input,textarea,select')) armed = true; });
   document.addEventListener('input', e => {
-    const t = e.target, f = t.dataset.f || (t.id === 'title' ? 'title' : null); if (!f || f === 'show') return;
+    const t = e.target, f = t.dataset.f || (t.id === 'title' ? 'title' : null); if (!f || f === 'show' || t.tagName === 'SELECT') return;
     if (armed) { hist.snap(); armed = false; }
     if (f === 'title') S.title = t.value;
     if (f === 'col') S.cols.find(c => c.id === t.dataset.id).name = t.value;
@@ -180,6 +189,12 @@ window.GridTool = function (cfg) {
   document.addEventListener('change', e => { const t = e.target;
     if (t.dataset.f === 'cell' && t.tagName === 'SELECT') { const at = cellKey(t.dataset.r, t.dataset.c); if (S.cells[at] === t.value) return; hist.snap(); S.cells[at] = t.value; chrome(); draw(); save(); return; }
     if (t.id === 'numbers') { hist.snap(); S.numbers = t.checked; renderAll(); return; }
+    if (t.dataset.f === 'ctone' || t.dataset.f === 'cw' || t.dataset.f === 'ckind') { const c = S.cols.find(x => x.id === t.dataset.id); if (!c) return; hist.snap();
+      if (t.dataset.f === 'ctone') { if (t.value === 'white') delete c.tone; else c.tone = t.value; }
+      if (t.dataset.f === 'cw') { if (+t.value === 1) delete c.w; else c.w = +t.value; }
+      if (t.dataset.f === 'ckind') { if (KINDS[t.value]) c.choice = KINDS[t.value].slice(); else delete c.choice; }
+      renderAll(); return; }
+    if (t.dataset.f === 'rtone') { const r = S.rows.find(x => x.id === t.dataset.id); if (!r) return; hist.snap(); r.tone = t.value; renderAll(); return; }
     if (t.dataset.f !== 'show') return; hist.snap(); S.rows.find(r => r.id === t.dataset.id).hidden = !t.checked; renderAll(); });
 
   document.addEventListener('click', async e => {

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Table maker — Design tools</title>
+<link rel="stylesheet" href="tool-shell.css?v=202611061200">
+<link rel="stylesheet" href="tool-grid.css?v=202612041200">
+</head>
+<body>
+<script src="tool-canvas.js?v=202611061200"></script>
+<script src="tool-slide.js?v=202611061200"></script>
+<script src="tool-grid.js?v=202612041200"></script>
+<script>
+(function () {
+  const blank = () => ({ title: '', view: 'both', cells: {},
+    cols: ['Column 1', 'Column 2', 'Column 3'].map((name, i) => ({ id: 'c' + i, name })),
+    rows: ['Row 1', 'Row 2', 'Row 3', 'Row 4'].map((name, i) => ({ id: 'r' + i, name, tone: 'white' })) });
+  /* the same missed bin case as the other tools: three ways to report, against what matters */
+  function example() {
+    const s = blank(); s.title = 'Report a missed bin collection: three ways to report, compared';
+    s.cols = [
+      { id: 'c0', name: 'Website form today', tone: 'grey' },
+      { id: 'c1', name: 'Phone', tone: 'grey' },
+      { id: 'c2', name: 'Shorter form, with a date', tone: 'green' },
+      { id: 'c3', name: 'Fixed by the change?', tone: 'white', w: 0.7, choice: ['Yes', 'No', 'Partly'] },
+    ];
+    s.rows = ['Time to report', 'Reaches the depot', 'Works without an account', 'Cost to the council', 'What people said'].map((name, i) => ({ id: 'r' + i, name, tone: 'white' }));
+    const fill = {
+      0: ['About nine minutes\nThree of six stopped at the bin type', 'Four minutes on hold, then two to report', 'Under three minutes in testing', ''],
+      1: ['Next morning, by spreadsheet', 'Next morning, by spreadsheet', 'The same day, straight to the job sheet', ''],
+      2: ['No', 'Yes', 'Yes', ''],
+      3: ['About £1 a report', 'About £6 a report', 'About £1 a report', ''],
+      4: ['“Which of these dates is right?”', '“I just wanted to know it was coming”', '“That was it?”', ''],
+    };
+    Object.keys(fill).forEach(r => fill[r].forEach((t, c) => { if (t) s.cells[`r${r}|c${c}`] = t; }));
+    s.cells['r0|c3'] = 'Partly'; s.cells['r1|c3'] = 'Yes'; s.cells['r2|c3'] = 'No'; s.cells['r3|c3'] = 'No'; s.cells['r4|c3'] = 'Partly';
+    return s;
+  }
+  window.GridTool({
+    key: 'dt-table', tag: 'TABLE1', name: 'Table maker', what: 'table', kicker: 'TABLE',
+    colWord: 'column', laneWord: 'row', colName: n => 'Column ' + n, titleHint: 'What this table compares, and for whom',
+    blank, example, numbered: false, flex: true,
+    help: `<ul>
+      <li><b>Any table.</b> Options against criteria, competitors against features, needs by user type, requirements by release. Name the columns and rows yourself.</li>
+      <li><b>Each column</b> has a colour, a width and a kind. <i>Words</i> takes notes, one per line. <i>Yes or no</i>, <i>High to low</i> and <i>Score 1 to 5</i> give a list to pick from, so the column stays consistent.</li>
+      <li><b>Each row</b> has a colour too, used where a column has none. Hide a row to keep it off the slide without losing it.</li>
+      <li><b>Move</b> columns and rows with the arrows. Remove one and Undo brings it back.</li>
+      <li><b>Nothing is cut off.</b> The text gets smaller until everything fits, and the tool says when it is too small to read on a call. Narrow a column or hide a row if it does.</li>
+      <li><b>Copy as a table</b> puts it on the clipboard as cells, for a document or spreadsheet. <b>Copy the slide</b> puts a 16:9 picture there instead.</li>
+    </ul>`,
+  });
+})();
+</script>
+</body>
+</html>

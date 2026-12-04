@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ecosystem map — Design tools</title>
+<link rel="stylesheet" href="tool-shell.css?v=202611061200">
+<link rel="stylesheet" href="tool-grid.css?v=202612041200">
+</head>
+<body>
+<header class="tb-bar">
+  <a class="tb-back" href="index.html">← All tools</a>
+  <h1 class="tb-name">Ecosystem map</h1>
+  <span class="gt-msg" id="msg" role="status"></span>
+  <span class="tb-sp"></span>
+  <button type="button" class="tbtn" data-act="undo" id="undo" title="Undo (Ctrl or ⌘ Z)">Undo</button>
+  <button type="button" class="tbtn" data-act="redo" id="redo" title="Redo (Ctrl or ⌘ Shift Z)">Redo</button>
+  <button type="button" class="tbtn" data-act="savebox" aria-haspopup="dialog">Save</button>
+  <button type="button" class="tbtn pri" data-act="png">Copy the slide</button>
+  <details class="menu"><summary class="tbtn">More</summary><div class="menu-in">
+    <button type="button" data-act="dl">Download the slide as a PNG</button>
+    <button type="button" data-act="table">Copy the links as a table</button>
+    <button type="button" data-act="head" id="headbtn">Hide the header</button>
+    <button type="button" data-act="example">See the example</button>
+    <button type="button" data-act="clear">Start again</button>
+  </div></details>
+  <button type="button" class="tbtn" data-act="help" aria-haspopup="dialog">Help</button>
+</header>
+<div class="mx-tool">
+  <main class="mx-stage" aria-label="The slide"><div id="stage"></div></main>
+  <aside class="mx-side" aria-label="Edit">
+    <label for="title">Title</label>
+    <input id="title" type="text" placeholder="The service, and whose world this shows">
+    <label class="ec-check"><input type="checkbox" id="rings"> Rings behind the map</label>
+    <div class="mx-two ec-rings" id="ringbox"><div><label for="ring0">Inner ring</label><input id="ring0" type="text" data-ring="0"></div><div><label for="ring1">Middle</label><input id="ring1" type="text" data-ring="1"></div><div><label for="ring2">Outer</label><input id="ring2" type="text" data-ring="2"></div></div>
+    <h2>Who and what is involved</h2>
+    <form id="addform"><label for="addactor">Add one, then press Enter</label><input id="addactor" type="text" autocomplete="off"></form>
+    <ul class="mx-list ec-list" id="list"></ul>
+    <p class="mx-hint">Drag them on the slide. With one selected, the arrow keys move it, Delete removes it, and a Shift-click on another one links them.</p>
+    <h2>Links</h2>
+    <form id="linkform" class="ec-link"><select id="la" aria-label="From"></select><select id="ldir" aria-label="Direction"><option value="ab">→</option><option value="ba">←</option><option value="both">↔</option><option value="none">—</option></select><select id="lb" aria-label="To"></select><input id="lt" type="text" placeholder="What passes between them" aria-label="What passes between them"><button type="submit" class="tbtn xs">Add</button></form>
+    <ul class="mx-list ec-list" id="links"></ul>
+  </aside>
+</div>
+<dialog class="dlg" id="helpdlg" aria-labelledby="helpdlg-h"><form method="dialog"><h2 id="helpdlg-h">How it works</h2>
+  <ul>
+    <li><b>Add everyone and everything</b> the service touches: people, teams, systems, partners. Give each a kind, and the colour follows.</li>
+    <li><b>Place them</b> by dragging, or select one and use the arrow keys (hold Shift for bigger steps). Put whoever the service is for in the middle.</li>
+    <li><b>Link them</b> with what passes between them: a report, money, a job sheet, a phone call. Pick the two below, or select one on the slide and Shift-click the other. Set the arrow to show which way it goes.</li>
+    <li><b>Rings</b> turn it into a stakeholder map: core, direct and wider, or your own words.</li>
+    <li><b>On the slide,</b> click the title, a ring or a link's words to change them. Click a selected box again to change its words.</li>
+    <li><b>Copy the slide</b> puts a 16:9 picture on the clipboard. If the browser refuses, it downloads. <b>Copy the links as a table</b> gives the relationships as a list for a document.</li>
+  </ul>
+  <p>Your work stays in this browser: press <b>Save</b> to keep it as text and carry on anywhere.</p>
+  <div class="dlg-acts"><button class="tbtn pri" value="close">Got it</button></div></form></dialog>
+<div id="savehost"></div>
+<script src="tool-canvas.js?v=202611061200"></script>
+<script src="tool-slide.js?v=202611061200"></script>
+<script>
+(function () {
+  const { FONT, INK, MUTE, LINE, TONES, esc, $, wrap, tspans, hit, width } = window.Slide;
+  const KEY = 'dt-ecosystem', TAG = 'ECOSYSTEM1', W = 1920, H = 1080, BOX_W = 250, FS = 22, LFS = 19;
+  const P = { x: 56, y: 170, w: 1808, h: 854 };
+  const KINDS = { person: ['Person', 'blue'], team: ['Team or organisation', 'grey'], system: ['System or channel', 'amber'], partner: ['Partner or supplier', 'green'], other: ['Other', 'white'] };
+  const ARROWS = { ab: '→', ba: '←', both: '↔', none: '—' };
+  const blank = () => ({ title: '', rings: false, ringNames: ['Core', 'Direct', 'Wider'], actors: [], links: [] });
+  let uid = 1; const nid = p => p + (uid++) + '-' + Date.now().toString(36);
+  const okId = x => typeof x.id === 'string' && /^[\w-]+$/.test(x.id);
+  function tidy(s) {
+    if (!s || !Array.isArray(s.actors)) return null;
+    s.title = s.title || ''; s.rings = !!s.rings; s.ringNames = Array.isArray(s.ringNames) ? [0, 1, 2].map(i => String(s.ringNames[i] == null ? '' : s.ringNames[i])) : ['Core', 'Direct', 'Wider'];
+    s.actors = s.actors.filter(a => a && typeof a.t === 'string').map(a => ({ ...a, id: okId(a) ? a.id : nid('a'), kind: KINDS[a.kind] ? a.kind : 'person', x: Math.max(0, Math.min(1, +a.x || 0.5)), y: Math.max(0, Math.min(1, +a.y || 0.5)) }));
+    const ids = new Set(s.actors.map(a => a.id));
+    s.links = (Array.isArray(s.links) ? s.links : []).filter(l => l && ids.has(l.a) && ids.has(l.b) && l.a !== l.b).map(l => ({ id: okId(l) ? l.id : nid('l'), a: l.a, b: l.b, t: String(l.t == null ? '' : l.t), dir: ARROWS[l.dir] ? l.dir : 'ab' }));
+    return s;
+  }
+  let S = tidy(window.Slide.load(KEY)) || blank(), sel = null;
+  const hist = window.Slide.history(() => S, v => { S = tidy(v) || S; });
+  const save = () => window.Slide.store(KEY, S);
+  const say = t => { $('msg').textContent = t; clearTimeout(say.t); say.t = setTimeout(() => { $('msg').textContent = ''; }, 3500); };
+  const actor = id => S.actors.find(a => a.id === id);
+  $('savehost').innerHTML = window.Slide.saveDialog(TAG, 'map');
+
+  /* ---------- geometry ---------- */
+  const area = () => { const head = S.head !== false, lines = head ? wrap(S.title || 'Ecosystem map', W - 112, 42, 700).length : 0; const top = head ? P.y + (lines - 1) * 50 : 56; return { top, ph: P.y + P.h - top }; };
+  /* an actor's box, sized to its words and kept wholly on the slide */
+  function box(a, ar) {
+    const lines = wrap(a.t, BOX_W - 28, FS, 600), h = lines.length * FS * 1.24 + 22, w = Math.min(BOX_W, Math.max(...lines.map(l => width(l, FS, 600)), 60) + 28);
+    const x = Math.max(P.x, Math.min(P.x + P.w - w, P.x + a.x * P.w - w / 2)), y = Math.max(ar.top, Math.min(ar.top + ar.ph - h, ar.top + a.y * ar.ph - h / 2));
+    return { lines, x, y, w, h, cx: x + w / 2, cy: y + h / 2 };
+  }
+  /* where a line from this box's centre towards a point leaves the box */
+  function edge(b, tx, ty) {
+    const dx = tx - b.cx, dy = ty - b.cy; if (!dx && !dy) return { x: b.cx, y: b.cy };
+    const k = Math.min(dx ? (b.w / 2 + 6) / Math.abs(dx) : 1e9, dy ? (b.h / 2 + 6) / Math.abs(dy) : 1e9);
+    return { x: b.cx + dx * k, y: b.cy + dy * k };
+  }
+
+  /* ---------- the slide ---------- */
+  function slideSvg(forExport) {
+    const head = S.head !== false, titles = wrap(S.title || 'Ecosystem map', W - 112, 42, 700), ar = area();
+    const mark = (id, col) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${col}"/></marker>`;
+    let g = `<defs>${mark('ah', INK)}</defs>`;
+    if (head) g += `<text x="56" y="74" font-size="20" font-weight="700" fill="${MUTE}" letter-spacing="2">ECOSYSTEM MAP</text><text font-size="42" font-weight="700" fill="${INK}">${tspans(titles, 56, 124, 50)}</text>`;
+    if (S.rings) {
+      /* ellipses, so the rings use the whole slide rather than a circle in the middle of it */
+      const cx = P.x + P.w / 2, cy = ar.top + ar.ph / 2, rx = P.w / 2 - 4, ry = ar.ph / 2 - 4, ks = [0.34, 0.67, 1];
+      ks.slice().reverse().forEach((k, i) => { g += `<ellipse cx="${cx}" cy="${cy.toFixed(1)}" rx="${(rx * k).toFixed(1)}" ry="${(ry * k).toFixed(1)}" fill="${['#F5F4F2', '#EDEBE8', '#E4E1DD'][i]}" stroke="${LINE}" stroke-width="1.5"/>`; });
+      ks.forEach((k, i) => { const y = cy - ry * k + 30, t = S.ringNames[i]; g += `<text x="${cx}" y="${y.toFixed(1)}" font-size="21" font-weight="700" fill="${MUTE}" text-anchor="middle" letter-spacing="1">${esc(t.toUpperCase())}</text>`; if (!forExport) g += hit('ring:' + i, cx - 160, y - 26, 320, 36, 21, 700, 'the ring name'); });
+    }
+    const boxes = Object.fromEntries(S.actors.map(a => [a.id, box(a, ar)]));
+    /* links first, so the boxes sit on top of the lines */
+    S.links.forEach(l => {
+      const A = boxes[l.a], B = boxes[l.b]; if (!A || !B) return;
+      const p = edge(A, B.cx, B.cy), q = edge(B, A.cx, A.cy);
+      const ms = l.dir === 'ba' || l.dir === 'both' ? ' marker-start="url(#ah)"' : '', me = l.dir === 'ab' || l.dir === 'both' ? ' marker-end="url(#ah)"' : '';
+      g += `<line x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${q.x.toFixed(1)}" y2="${q.y.toFixed(1)}" stroke="${INK}" stroke-width="2.5"${ms}${me}${sel === l.id ? ' class="ec-sel"' : ''}/>`;
+      const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+      if (l.t) {
+        const lines = wrap(l.t, 260, LFS), lw = Math.max(...lines.map(x => width(x, LFS))) + 16, lh = lines.length * LFS * 1.2 + 8;
+        g += `<rect x="${(mx - lw / 2).toFixed(1)}" y="${(my - lh / 2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh.toFixed(1)}" rx="4" fill="#fff" stroke="${LINE}" stroke-width="1"/><text font-size="${LFS}" fill="${INK}" text-anchor="middle">${tspans(lines, mx, my - lh / 2 + 4 + LFS * 0.95, LFS * 1.2)}</text>`;
+        if (!forExport) g += hit('link:' + l.id, mx - lw / 2, my - lh / 2, lw, lh, LFS, 400, 'what passes along this link');
+      } else if (!forExport) g += hit('link:' + l.id, mx - 60, my - 16, 120, 32, LFS, 400, 'what passes along this link');
+    });
+    S.actors.forEach(a => {
+      const b = boxes[a.id], tone = TONES[KINDS[a.kind][1]];
+      const attrs = forExport ? '' : ` class="ec-actor${sel === a.id ? ' on' : ''}" data-actor="${a.id}" data-edit="actor:${a.id}" data-fs="${FS}" tabindex="0" role="button" aria-label="${esc(a.t)}, ${esc(KINDS[a.kind][0].toLowerCase())}. Use the arrow keys to move it."`;
+      g += `<g${attrs}><rect x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" width="${b.w.toFixed(1)}" height="${b.h.toFixed(1)}" rx="8" fill="${tone[0]}" stroke="${tone[1]}" stroke-width="2.5"/><text font-size="${FS}" font-weight="600" fill="${INK}" text-anchor="middle">${tspans(b.lines, b.cx, b.y + 11 + FS * 0.92, FS * 1.24)}</text></g>`;
+    });
+    /* a key for the kinds in use, so the colours mean something */
+    const used = Object.keys(KINDS).filter(k => S.actors.some(a => a.kind === k)); let kx = P.x;
+    used.forEach(k => { const t = KINDS[k][0], tone = TONES[KINDS[k][1]], y = H - 36; g += `<rect x="${kx}" y="${y - 14}" width="22" height="22" rx="4" fill="${tone[0]}" stroke="${tone[1]}" stroke-width="2"/><text x="${kx + 30}" y="${y + 3}" font-size="18" fill="${MUTE}">${esc(t)}</text>`; kx += 30 + width(t, 18) + 28; });
+    if (head && !forExport) g += hit('title', 56, 88, W - 112, titles.length * 50 + 4, 42, 700, 'the title');
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family='${FONT}' id="${forExport ? 'x' : 'plot'}" role="group" aria-label="${esc(S.title || 'Ecosystem map')}"><rect width="${W}" height="${H}" fill="#fff"/>${g}</svg>`;
+  }
+  function drawSlide() { $('stage').innerHTML = slideSvg(false); }
+
+  /* ---------- the side ---------- */
+  const opts = (cur, blankWord) => (blankWord ? `<option value="">${blankWord}</option>` : '') + S.actors.map(a => `<option value="${a.id}"${a.id === cur ? ' selected' : ''}>${esc(a.t || 'Unnamed')}</option>`).join('');
+  function renderSide() {
+    $('title').value = S.title; $('rings').checked = S.rings; $('ringbox').hidden = !S.rings; S.ringNames.forEach((t, i) => { $('ring' + i).value = t; });
+    $('list').innerHTML = S.actors.map(a => `<li class="${sel === a.id ? 'on' : ''}"><input type="text" data-a="${a.id}" value="${esc(a.t)}" aria-label="Name"><select data-k="${a.id}" aria-label="Kind">${Object.keys(KINDS).map(k => `<option value="${k}"${k === a.kind ? ' selected' : ''}>${esc(KINDS[k][0])}</option>`).join('')}</select><button type="button" data-act="del" data-id="${a.id}" aria-label="Remove ${esc(a.t)}">×</button></li>`).join('');
+    const la = $('la').value, lb = $('lb').value; $('la').innerHTML = opts(la, 'From'); $('lb').innerHTML = opts(lb, 'To');
+    $('links').innerHTML = S.links.map(l => `<li class="ec-row${sel === l.id ? ' on' : ''}"><select data-la="${l.id}" aria-label="From">${opts(l.a)}</select><select data-ld="${l.id}" aria-label="Direction">${Object.keys(ARROWS).map(d => `<option value="${d}"${d === l.dir ? ' selected' : ''}>${ARROWS[d]}</option>`).join('')}</select><select data-lb="${l.id}" aria-label="To">${opts(l.b)}</select><input type="text" data-lt="${l.id}" value="${esc(l.t)}" placeholder="What passes" aria-label="What passes between them"><button type="button" data-act="ldel" data-id="${l.id}" aria-label="Remove this link">×</button></li>`).join('');
+  }
+  function chrome() { const [u, r] = hist.can(); $('undo').disabled = !u; $('redo').disabled = !r; $('headbtn').textContent = S.head === false ? 'Show the header' : 'Hide the header'; }
+  function renderAll() { armed = true; renderSide(); drawSlide(); chrome(); save(); }
+
+  /* where the next one lands: round the middle, so nothing starts on top of anything */
+  function nextSpot() { const n = S.actors.length; if (!n) return { x: 0.5, y: 0.5 }; const k = Math.ceil(n / 8), i = (n - 1) % 8, r = 0.18 * k, ang = i * Math.PI / 4 - Math.PI / 2; return { x: Math.max(0.06, Math.min(0.94, 0.5 + Math.cos(ang) * r * 0.9)), y: Math.max(0.06, Math.min(0.94, 0.5 + Math.sin(ang) * r * 1.6)) }; }
+  $('addform').addEventListener('submit', e => { e.preventDefault(); const t = $('addactor').value.trim(); if (!t) return; hist.snap(); const a = { id: nid('a'), t, kind: 'person', ...nextSpot() }; S.actors.push(a); sel = a.id; $('addactor').value = ''; renderAll(); $('addactor').focus(); });
+  function link(a, b, t = '', dir = 'ab') { if (!a || !b || a === b) return null; const l = { id: nid('l'), a, b, t, dir }; S.links.push(l); return l; }
+  $('linkform').addEventListener('submit', e => { e.preventDefault(); const a = $('la').value, b = $('lb').value; if (!a || !b) { say('Pick both ends first.'); return; } if (a === b) { say('A link needs two different ends.'); return; } hist.snap(); link(a, b, $('lt').value.trim(), $('ldir').value); $('lt').value = ''; renderAll(); $('la').focus(); });
+
+  let armed = true;
+  document.addEventListener('focusin', e => { if (e.target.matches('.mx-side input')) armed = true; });
+  document.querySelector('.mx-side').addEventListener('input', e => {
+    const t = e.target; if (t.tagName !== 'INPUT' || t.type !== 'text' || t.id === 'addactor' || t.id === 'lt') return;
+    if (armed) { hist.snap(); armed = false; }
+    if (t.id === 'title') S.title = t.value;
+    if (t.dataset.ring) S.ringNames[+t.dataset.ring] = t.value;
+    if (t.dataset.a) { const a = actor(t.dataset.a); if (a) a.t = t.value; }
+    if (t.dataset.lt) { const l = S.links.find(x => x.id === t.dataset.lt); if (l) l.t = t.value; }
+    drawSlide(); chrome(); save();
+    if (t.dataset.a) { ['la', 'lb'].forEach(id => { const s = $(id); [...s.options].forEach(o => { if (o.value === t.dataset.a) o.textContent = t.value || 'Unnamed'; }); }); }
+  });
+  document.querySelector('.mx-side').addEventListener('change', e => {
+    const t = e.target; if (t.tagName !== 'SELECT' && t.id !== 'rings') return; if (t.id === 'la' || t.id === 'lb' || t.id === 'ldir') return;
+    hist.snap();
+    if (t.id === 'rings') S.rings = t.checked;
+    if (t.dataset.k) { const a = actor(t.dataset.k); if (a) a.kind = t.value; }
+    const l = S.links.find(x => x.id === (t.dataset.la || t.dataset.lb || t.dataset.ld));
+    if (l) { if (t.dataset.ld) l.dir = t.value; else { const o = t.dataset.la ? 'b' : 'a', k = t.dataset.la ? 'a' : 'b'; if (t.value === l[o]) { say('A link needs two different ends.'); t.value = l[k]; hist.undo(); chrome(); return; } l[k] = t.value; } }
+    renderAll();
+  });
+
+  /* dragging, in slide units whatever size the slide is shown at */
+  let drag = null;
+  const toSlide = e => { const svg = $('plot'), m = svg.getScreenCTM().inverse(), p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; const q = p.matrixTransform(m); return { x: q.x, y: q.y }; };
+  const focusActor = id => { const g = $('stage').querySelector(`[data-actor="${id}"]`); if (g) g.focus({ preventScroll: true }); };
+  $('stage').addEventListener('pointerdown', e => {
+    const g = e.target.closest('[data-actor]');
+    if (!g) { if (sel) { sel = null; renderSide(); drawSlide(); } return; }
+    const a = actor(g.dataset.actor); if (!a) return;
+    /* a Shift-click on a second box links the two */
+    if (e.shiftKey && sel && sel !== a.id && actor(sel)) { e.preventDefault(); hist.snap(); const l = link(sel, a.id); renderAll(); if (l) onSlide.open('link:' + l.id); return; }
+    const q = toSlide(e), ar = area(), again0 = sel === a.id; sel = a.id;
+    drag = { a, again: again0, dx: P.x + a.x * P.w - q.x, dy: ar.top + a.y * ar.ph - q.y, ar, moved: false };
+    e.preventDefault(); renderSide(); drawSlide(); chrome(); focusActor(a.id);
+  });
+  addEventListener('pointermove', e => { if (!drag) return; const q = toSlide(e), { a, ar } = drag; if (!drag.moved) { drag.moved = true; hist.snap(); } a.x = Math.max(0, Math.min(1, (q.x + drag.dx - P.x) / P.w)); a.y = Math.max(0, Math.min(1, (q.y + drag.dy - ar.top) / ar.ph)); drawSlide(); });
+  addEventListener('pointerup', () => { if (!drag) return; const id = drag.a.id, edit = drag.again && !drag.moved; drag = null; save(); chrome(); if (edit) { onSlide.open('actor:' + id); return; } focusActor(id); });
+  $('stage').addEventListener('keydown', e => {
+    const g = e.target.closest('[data-actor]'); if (!g) return; const a = actor(g.dataset.actor); if (!a) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); hist.snap(); S.actors = S.actors.filter(x => x !== a); S.links = S.links.filter(l => l.a !== a.id && l.b !== a.id); sel = null; renderAll(); say('Removed, with its links. Undo brings it back.'); return; }
+    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!d) return;
+    e.preventDefault(); hist.snap(); const k = e.shiftKey ? 0.1 : 0.02;
+    a.x = Math.max(0, Math.min(1, a.x + d[0] * k)); a.y = Math.max(0, Math.min(1, a.y + d[1] * k)); sel = a.id; drawSlide(); chrome(); save(); focusActor(a.id);
+  });
+
+  /* the same missed bin case as the other tools */
+  function example() {
+    const s = blank(); s.title = 'Report a missed bin collection: who and what is involved'; s.rings = true;
+    const A = {};
+    [['res', 'Resident with a missed bin', 'person', 0.5, 0.5], ['web', 'Council website', 'system', 0.5, 0.21], ['cc', 'Contact centre', 'team', 0.3, 0.34], ['case', 'Case system', 'system', 0.7, 0.32],
+      ['depot', 'Depot', 'team', 0.7, 0.68], ['crew', 'Bin crew', 'person', 0.5, 0.8], ['con', 'Waste contractor', 'partner', 0.9, 0.5], ['cllr', 'Ward councillor', 'person', 0.1, 0.5], ['cal', 'Printed bin calendar', 'system', 0.3, 0.7],
+    ].forEach(([k, t, kind, x, y]) => { A[k] = { id: nid('a'), t, kind, x, y }; s.actors.push(A[k]); });
+    [['res', 'web', 'reports online', 'ab'], ['res', 'cc', 'phones', 'ab'], ['web', 'case', 'creates a case', 'ab'], ['cc', 'case', 'types it in next morning', 'ab'], ['case', 'depot', 'job sheet', 'ab'],
+      ['depot', 'crew', 'round list', 'ab'], ['crew', 'res', 'collects, says nothing', 'ab'], ['con', 'depot', 'contract', 'both'], ['res', 'cllr', 'complains', 'ab'], ['cllr', 'cc', 'chases', 'ab'], ['cal', 'res', 'wrong on 3 of 10 rounds', 'ab'],
+    ].forEach(([a, b, t, dir]) => s.links.push({ id: nid('l'), a: A[a].id, b: A[b].id, t, dir }));
+    return s;
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-act]'); if (!b) return; const act = b.dataset.act;
+    const png = () => window.Slide.pngOf(slideSvg(true), W, H), name = 'ecosystem.png';
+    if (act === 'undo') { if (hist.undo()) renderAll(); return; }
+    if (act === 'redo') { if (hist.redo()) renderAll(); return; }
+    if (act === 'del') { hist.snap(); S.actors = S.actors.filter(a => a.id !== b.dataset.id); S.links = S.links.filter(l => l.a !== b.dataset.id && l.b !== b.dataset.id); if (sel === b.dataset.id) sel = null; renderAll(); return say('Removed, with its links. Undo brings it back.'); }
+    if (act === 'ldel') { hist.snap(); S.links = S.links.filter(l => l.id !== b.dataset.id); return renderAll(); }
+    if (act === 'png') return window.Slide.copyPicture(png(), name, say);
+    if (act === 'dl') { b.closest('details').open = false; try { window.Slide.download(await png(), name); } catch (x) { say('That did not work in this browser.'); } return; }
+    if (act === 'table') { b.closest('details').open = false; const hd = ['From', 'To', 'What passes', 'Direction'], rows = S.links.map(l => [actor(l.a).t, actor(l.b).t, l.t, ARROWS[l.dir]]);
+      const html = `<table border="1"><tr>${hd.map(x => `<th>${esc(x)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</table>`;
+      return window.Slide.copyTable(html, [hd, ...rows].map(r => r.join('\t')).join('\n'), say); }
+    if (act === 'head') { b.closest('details').open = false; hist.snap(); S.head = S.head === false; say(S.head ? 'The header is back.' : 'The header is hidden. Your title is kept for when you show it again.'); return renderAll(); }
+    if (act === 'example') { b.closest('details').open = false; hist.snap(); S = example(); sel = null; say('The example is in. Undo brings your work back.'); return renderAll(); }
+    if (act === 'clear') { b.closest('details').open = false; hist.snap(); S = blank(); sel = null; say('Cleared. Undo brings it back.'); return renderAll(); }
+    if (act === 'help') return $('helpdlg').showModal();
+    if (act === 'savebox') { $('savecode').value = window.Slide.encode(TAG, S); $('savemsg').textContent = ''; return $('savedlg').showModal(); }
+    if (act === 'savecopy') return window.Slide.copyText($('savecode').value, t => { $('savemsg').textContent = t; });
+    if (act === 'loadcode') { const got = tidy(window.Slide.decode(TAG, $('loadcode').value)); if (!got) { $('savemsg').textContent = `That text didn’t open. It starts with ${TAG}, and part of it may have been cut off.`; return; } hist.snap(); S = got; sel = null; renderAll(); $('savedlg').close(); say('Your work is back.'); }
+  });
+  addEventListener('keydown', e => { if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || e.altKey) return; e.preventDefault(); if (e.shiftKey ? hist.redo() : hist.undo()) renderAll(); });
+
+  const [kind, id] = [k => k.split(':')[0], k => k.slice(k.indexOf(':') + 1)];
+  const onSlide = window.Slide.editOnSlide({
+    host: $('stage'),
+    read: k => k === 'title' ? S.title : kind(k) === 'ring' ? S.ringNames[+id(k)] : kind(k) === 'actor' ? (actor(id(k)) || {}).t : (S.links.find(l => l.id === id(k)) || {}).t,
+    write: (k, v) => { const t = v.replace(/\n/g, ' '); if (k === 'title') S.title = t; else if (kind(k) === 'ring') S.ringNames[+id(k)] = t; else if (kind(k) === 'actor') { const a = actor(id(k)); if (a) a.t = t; } else { const l = S.links.find(x => x.id === id(k)); if (l) l.t = t; } },
+    first: () => hist.snap(),
+    after: () => { renderSide(); drawSlide(); chrome(); save(); },
+    clicks: k => !k.startsWith('actor:'),
+  });
+  renderAll();
+})();
+</script>
+</body>
+</html>
